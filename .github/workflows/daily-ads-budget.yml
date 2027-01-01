@@ -34,5 +34,5 @@ jobs:
           python-version: "3.12"
       - name: Install dependencies
         run: python -m pip install --disable-pip-version-check -r requirements.txt
-      - name: Fetch historical campaign budgets and replace C3:G
+      - name: Fetch current budgets for campaigns with spending and replace C3:G
         run: python scripts/daily_ads_budget.py
