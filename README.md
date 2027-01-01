@@ -1,6 +1,6 @@
 # H-C daily Meta Ads report
 
-This workflow runs every day at 06:00 Asia/Ho_Chi_Minh (23:00 UTC). It fetches the previous calendar day for the six ad accounts listed in `scripts/daily_ads_report.py`, then clears `Data gốc tải về!M3:U` and writes campaign rows to columns N:U. Columns V:X are not changed.
+This workflow runs every day at 06:00 Asia/Ho_Chi_Minh (23:00 UTC). It fetches the previous calendar day for the ad accounts supplied by the `META_AD_ACCOUNT_IDS` secret, then clears `Data gốc tải về!M3:U` and writes campaign rows to columns N:U. Columns V:X are not changed.
 
 The source metrics are campaign-level spend and actions: comments (`comment`), messaging conversations started (`onsite_conversion.messaging_conversation_started_7d`), and purchases (`omni_purchase`). Campaign status is written as `active` when Meta reports `ACTIVE`; every other effective status is written as `inactive`.
 
@@ -10,6 +10,7 @@ The source metrics are campaign-level spend and actions: comments (`comment`), m
 2. In Google Cloud, enable the Google Sheets API and create a service account key. Share the target spreadsheet with the service account email as an Editor.
 3. In GitHub, open **Settings → Secrets and variables → Actions → New repository secret**. Add:
    - `META_ACCESS_TOKEN`: the Meta token.
+   - `META_AD_ACCOUNT_IDS`: comma-separated numeric IDs for the ad accounts to include.
    - `GOOGLE_SERVICE_ACCOUNT_JSON`: the full JSON contents of the Google service account key.
 4. Open **Actions → Daily Meta Ads report to Google Sheets** and run **Run workflow** once to confirm the credentials and permissions. Subsequent runs are scheduled daily.
 
