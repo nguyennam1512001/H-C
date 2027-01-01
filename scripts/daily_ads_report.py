@@ -92,18 +92,37 @@ def selected_report_day_vietnam() -> str:
     return selected.isoformat()
 
 
-def ensure_vietnam_timezone(account_id: str, token: str) -> None:
+def ensure_vietnam_timezone(account_id: str, day: str, token: str) -> None:
     payload = api_get(
         f"{META_API_BASE}/act_{account_id}",
         {"fields": "timezone_name"},
         token,
     )
     account_timezone = payload.get("timezone_name")
-    if account_timezone != "Asia/Ho_Chi_Minh":
+    if not account_timezone:
+        raise RuntimeError(f"Meta did not return a timezone for ad account {account_id}.")
+
+    try:
+        account_zone = ZoneInfo(account_timezone)
+    except Exception:
         raise RuntimeError(
-            f"Ad account {account_id} uses timezone {account_timezone!r}; "
-            "the report requires Asia/Ho_Chi_Minh so yesterday is the same calendar day."
-        )
+            f"Meta returned unknown timezone {account_timezone!r} for ad account {account_id}."
+        ) from None
+
+    report_date = datetime.strptime(day, "%Y-%m-%d").date()
+    vietnam_zone = ZoneInfo("Asia/Ho_Chi_Minh")
+    for boundary_date in (report_date, report_date + timedelta(days=1)):
+        account_offset = datetime.combine(
+            boundary_date, datetime.min.time(), account_zone
+        ).utcoffset()
+        vietnam_offset = datetime.combine(
+            boundary_date, datetime.min.time(), vietnam_zone
+        ).utcoffset()
+        if account_offset != vietnam_offset:
+            raise RuntimeError(
+                f"Ad account {account_id} uses timezone {account_timezone!r}, whose "
+                f"UTC offset differs from Vietnam at the boundary of {day}."
+            )
 
 
 def fetch_campaign_statuses(account_id: str, token: str) -> dict[str, str]:
@@ -139,7 +158,7 @@ def fetch_campaign_statuses(account_id: str, token: str) -> dict[str, str]:
 
 
 def fetch_account_rows(account_id: str, day: str, token: str) -> list[list[Any]]:
-    ensure_vietnam_timezone(account_id, token)
+    ensure_vietnam_timezone(account_id, day, token)
     statuses = fetch_campaign_statuses(account_id, token)
     url = f"{META_API_BASE}/act_{account_id}/insights"
     params = {
