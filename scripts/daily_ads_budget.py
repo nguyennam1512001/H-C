@@ -32,8 +32,8 @@ def report_day() -> date:
         raise RuntimeError("REPORT_DATE must use YYYY-MM-DD format.") from None
     if selected.isoformat() != raw:
         raise RuntimeError("REPORT_DATE must use YYYY-MM-DD format.")
-    if selected >= datetime.now(VN_ZONE).date():
-        raise RuntimeError("REPORT_DATE must be before today in Vietnam time.")
+    if selected > datetime.now(VN_ZONE).date():
+        raise RuntimeError("REPORT_DATE cannot be in the future in Vietnam time.")
     if selected < datetime.now(VN_ZONE).date() - timedelta(days=90):
         raise RuntimeError("Budget history is limited to the most recent 90 days.")
     return selected
@@ -240,6 +240,7 @@ def historical_budget(
 
 
 def budget_rows(day: date, token: str) -> list[list[Any]]:
+    day_start = datetime.combine(day, time.min, VN_ZONE)
     day_end = day_start + timedelta(days=1)
     now = datetime.now(ZoneInfo("UTC"))
     rows: list[list[Any]] = []
