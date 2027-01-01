@@ -82,6 +82,20 @@ def yesterday_vietnam() -> str:
     return (now.date() - timedelta(days=1)).isoformat()
 
 
+def ensure_vietnam_timezone(account_id: str, token: str) -> None:
+    payload = api_get(
+        f"{META_API_BASE}/act_{account_id}",
+        {"fields": "timezone_name"},
+        token,
+    )
+    account_timezone = payload.get("timezone_name")
+    if account_timezone != "Asia/Ho_Chi_Minh":
+        raise RuntimeError(
+            f"Ad account {account_id} uses timezone {account_timezone!r}; "
+            "the report requires Asia/Ho_Chi_Minh so yesterday is the same calendar day."
+        )
+
+
 def fetch_campaign_statuses(account_id: str, token: str) -> dict[str, str]:
     url = f"{META_API_BASE}/act_{account_id}/campaigns"
     params = {
@@ -115,6 +129,7 @@ def fetch_campaign_statuses(account_id: str, token: str) -> dict[str, str]:
 
 
 def fetch_account_rows(account_id: str, day: str, token: str) -> list[list[Any]]:
+    ensure_vietnam_timezone(account_id, token)
     statuses = fetch_campaign_statuses(account_id, token)
     url = f"{META_API_BASE}/act_{account_id}/insights"
     params = {
