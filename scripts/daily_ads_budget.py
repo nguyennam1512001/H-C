@@ -139,152 +139,30 @@ def delivered_campaign_ids(account_id: str, token: str, day: date) -> set[str]:
     return delivered
 
 
-def account_activity(
-    account_id: str, token: str, since: int, until: int
-) -> list[dict[str, Any]]:
-    account_payload = api_get(
-        f"{META_API_BASE}/act_{account_id}",
-        {"fields": "business{id}"},
-        token,
-    )
-    business = account_payload.get("business") or {}
-    params: dict[str, Any] = {
-        "category": "BUDGET",
-        "since": since,
-        "until": until,
-        "limit": PAGE_SIZE,
-        "fields": "object_id,object_type,event_type,event_time,extra_data",
-    }
-    if business.get("id"):
-        params["business_id"] = business["id"]
-    return paged_get(f"{META_API_BASE}/act_{account_id}/activities", params, token)
-
-
-def event_timestamp(event: dict[str, Any]) -> float:
-    value = event.get("event_time", 0)
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        try:
-            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        except ValueError:
-            return 0.0
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=ZoneInfo("UTC"))
-        return parsed.timestamp()
-
-
-def budget_values(event: dict[str, Any]) -> tuple[str | None, str | None]:
-    raw = event.get("extra_data")
-    if isinstance(raw, str):
-        try:
-            data: Any = json.loads(raw)
-        except ValueError:
-            return None, None
-    else:
-        data = raw
-    if not isinstance(data, dict):
-        return None, None
-
-    normalized = {str(key).lower(): value for key, value in data.items()}
-    old_value = normalized.get("old_value", normalized.get("old_budget"))
-    new_value = normalized.get("new_value", normalized.get("new_budget"))
-    for key in ("budget", "daily_budget", "lifetime_budget"):
-        value = normalized.get(key)
-        if isinstance(value, dict):
-            old_value = value.get("old_value", old_value)
-            new_value = value.get("new_value", new_value)
-    old_text = None if old_value is None else str(old_value)
-    new_text = None if new_value is None else str(new_value)
-    return old_text, new_text
-
-
-def historical_budget(
-    campaign: dict[str, Any], events: list[dict[str, Any]], report_day_value: date
-) -> Any:
-    created_time = campaign.get("created_time")
-    if created_time:
-        try:
-            created = datetime.fromisoformat(str(created_time).replace("Z", "+00:00"))
-            if created.tzinfo is None:
-                created = created.replace(tzinfo=ZoneInfo("UTC"))
-            day_end = datetime.combine(
-                report_day_value + timedelta(days=1), time.min, VN_ZONE
-            )
-            if created >= day_end:
-                return None
-        except ValueError:
-            pass
-
-    current_value = campaign.get("daily_budget")
-    if current_value in (None, ""):
-        current_value = campaign.get("lifetime_budget")
-    budget_text = None if current_value in (None, "") else str(current_value)
-
-    campaign_id = str(campaign.get("id", ""))
-    later_budget_events = [
-        event
-        for event in events
-        if str(event.get("object_id", "")) == campaign_id
-        and "budget" in str(event.get("event_type", "")).lower()
-        and event_timestamp(event) > datetime.combine(
-            report_day_value + timedelta(days=1), time.min, VN_ZONE
-        ).timestamp()
-    ]
-    later_budget_events.sort(key=event_timestamp, reverse=True)
-
-    for event in later_budget_events:
-        old_value, new_value = budget_values(event)
-        if old_value is None:
-            raise RuntimeError(
-                "Meta returned a campaign budget-change event without its previous value; "
-                f"cannot safely reconstruct the budget for {report_day_value.isoformat()}."
-            )
-        if budget_text is not None and new_value is not None and budget_text != new_value:
-            try:
-                matches = float(budget_text) == float(new_value)
-            except ValueError:
-                matches = budget_text == new_value
-            if not matches:
-                raise RuntimeError(
-                    "Meta budget history does not match the current campaign budget for "
-                    f"campaign {campaign_id}; refusing to write an uncertain historical value."
-                )
-        budget_text = old_value
-
-    if budget_text is None:
+def campaign_budget(campaign: dict[str, Any]) -> Any:
+    value = campaign.get("daily_budget")
+    if value in (None, ""):
+        value = campaign.get("lifetime_budget")
+    if value in (None, ""):
         return ""
     try:
-        numeric = float(budget_text)
+        numeric = float(value)
         return int(numeric) if numeric.is_integer() else numeric
-    except ValueError:
+    except (TypeError, ValueError):
         raise RuntimeError(
-            f"Meta returned a non-numeric campaign budget for campaign {campaign_id}."
+            f"Meta returned a non-numeric campaign budget for campaign {campaign.get('id', '')}."
         ) from None
 
 
 def budget_rows(day: date, token: str) -> list[list[Any]]:
-    day_start = datetime.combine(day, time.min, VN_ZONE)
-    day_end = day_start + timedelta(days=1)
-    now = datetime.now(ZoneInfo("UTC"))
     rows: list[list[Any]] = []
 
     for account_id in configured_account_ids():
         campaigns = current_campaigns(account_id, token)
-        delivered_ids = delivered_campaign_ids(account_id, token, day)
-        events: list[dict[str, Any]] = []
-        if now > day_end:
-            events = account_activity(
-                account_id,
-                token,
-                int(day_end.timestamp()),
-                int(now.timestamp()),
-            )
+        spending_campaign_ids = delivered_campaign_ids(account_id, token, day)
         for campaign in campaigns:
-            if str(campaign.get("id", "")) not in delivered_ids:
-                continue
-            budget = historical_budget(campaign, events, day)
-            if budget is None:
+            campaign_id = str(campaign.get("id", ""))
+            if campaign_id not in spending_campaign_ids:
                 continue
             status = (
                 "active"
@@ -294,14 +172,13 @@ def budget_rows(day: date, token: str) -> list[list[Any]]:
             rows.append(
                 [
                     str(campaign.get("account_id") or account_id),
-                    str(campaign.get("id") or ""),
+                    campaign_id,
                     campaign.get("name", ""),
                     status,
-                    budget,
+                    campaign_budget(campaign),
                 ]
             )
     return rows
-
 
 def google_session() -> AuthorizedSession:
     raw_credentials = required_env("GOOGLE_SERVICE_ACCOUNT_JSON")
@@ -370,7 +247,7 @@ def replace_budget_data(rows: list[list[Any]], day: date) -> None:
         message = payload.get("error", {}).get("message", f"HTTP {response.status_code}")
         raise RuntimeError(f"Google Sheets API error: {message}")
     print(
-        f"Replaced {SHEET_NAME}!C3:G with {len(rows)} historical budget rows "
+        f"Replaced {SHEET_NAME}!C3:G with {len(rows)} campaign budget rows "
         f"for {day.isoformat()}."
     )
 
