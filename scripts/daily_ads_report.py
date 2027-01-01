@@ -4,7 +4,6 @@ import json
 import os
 from datetime import datetime, timedelta
 from typing import Any
-from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import google.auth
@@ -15,6 +14,7 @@ from google.auth.transport.requests import AuthorizedSession
 GRAPH_VERSION = os.getenv("META_GRAPH_VERSION", "v27.0")
 META_API_BASE = f"https://graph.facebook.com/{GRAPH_VERSION}"
 SHEET_ID = "1HDzv_lA1dO3bIJipXmNS08_hRIanK818wG7zDZEmBQc"
+SHEET_TAB_ID = 92974869
 SHEET_NAME = "Data gốc tải về"
 ACCOUNT_IDS = (
     "952384150924590",  # Yuni - TK 3 - Khương Duy
@@ -165,10 +165,52 @@ def google_session() -> AuthorizedSession:
     return AuthorizedSession(credentials)
 
 
-def sheet_request(
-    session: AuthorizedSession, method: str, url: str, **kwargs: Any
-) -> dict[str, Any]:
-    response = session.request(method, url, timeout=60, **kwargs)
+def cell_data(value: Any) -> dict[str, Any]:
+    if value == "":
+        return {}
+    if isinstance(value, bool):
+        return {"userEnteredValue": {"boolValue": value}}
+    if isinstance(value, (int, float)):
+        return {"userEnteredValue": {"numberValue": value}}
+    return {"userEnteredValue": {"stringValue": str(value)}}
+
+
+def replace_sheet_data(rows: list[list[Any]], day: str) -> None:
+    session = google_session()
+    requests_to_apply: list[dict[str, Any]] = [
+        {
+            "repeatCell": {
+                "range": {
+                    "sheetId": SHEET_TAB_ID,
+                    "startRowIndex": 2,
+                    "startColumnIndex": 12,
+                    "endColumnIndex": 21,
+                },
+                "cell": {},
+                "fields": "userEnteredValue",
+            }
+        }
+    ]
+
+    if rows:
+        requests_to_apply.append(
+            {
+                "updateCells": {
+                    "start": {
+                        "sheetId": SHEET_TAB_ID,
+                        "rowIndex": 2,
+                        "columnIndex": 13,
+                    },
+                    "rows": [
+                        {"values": [cell_data(value) for value in row]} for row in rows
+                    ],
+                    "fields": "userEnteredValue",
+                }
+            }
+        )
+
+    url = f"https://sheets.googleapis.com/v4/spreadsheets/{SHEET_ID}:batchUpdate"
+    response = session.post(url, json={"requests": requests_to_apply}, timeout=60)
     try:
         payload = response.json()
     except ValueError:
@@ -176,33 +218,11 @@ def sheet_request(
     if not response.ok:
         message = payload.get("error", {}).get("message", f"HTTP {response.status_code}")
         raise RuntimeError(f"Google Sheets API error: {message}")
-    return payload
 
-
-def replace_sheet_data(rows: list[list[Any]]) -> None:
-    session = google_session()
-    quoted_range = quote(f"'{SHEET_NAME}'!M3:U", safe="")
-    base_url = f"https://sheets.googleapis.com/v4/spreadsheets/{SHEET_ID}/values"
-    sheet_request(
-        session,
-        "POST",
-        f"{base_url}/{quoted_range}:clear",
-        json={},
-    )
-
-    if not rows:
-        print("No campaign rows returned; old values in M3:U were cleared.")
-        return
-
-    start_range = quote(f"'{SHEET_NAME}'!N3", safe="")
-    sheet_request(
-        session,
-        "PUT",
-        f"{base_url}/{start_range}",
-        params={"valueInputOption": "RAW"},
-        json={"majorDimension": "ROWS", "values": rows},
-    )
-    print(f"Wrote {len(rows)} campaign rows for {yesterday_vietnam()}.")
+    if rows:
+        print(f"Wrote {len(rows)} campaign rows for {day}.")
+    else:
+        print(f"No campaign rows returned for {day}; old values in M3:U were cleared.")
 
 
 def main() -> None:
@@ -215,7 +235,7 @@ def main() -> None:
     for account_id in ACCOUNT_IDS:
         rows.extend(fetch_account_rows(account_id, day, token))
 
-    replace_sheet_data(rows)
+    replace_sheet_data(rows, day)
 
 
 if __name__ == "__main__":
