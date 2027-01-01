@@ -13,4 +13,4 @@ The source metrics are campaign-level spend and actions: comments (`comment`), m
    - `GOOGLE_SERVICE_ACCOUNT_JSON`: the full JSON contents of the Google service account key.
 4. Open **Actions → Daily Meta Ads report to Google Sheets** and run **Run workflow** once to confirm the credentials and permissions. Subsequent runs are scheduled daily.
 
-The workflow computes yesterday in Vietnam time at run time. If Meta or Google rejects a request, it stops before clearing the Sheet, so the previous data remains in place. A successful run with no campaign rows clears M3:U and leaves it empty.
+The workflow computes yesterday in Vietnam time at run time. It retrieves all Meta data before changing the Sheet and uses one bounded Google Sheets batch update for the replacement. If an API request fails or the batch is rejected, the previous values remain in place. A successful run with no campaign rows clears M3:U and leaves it empty.
