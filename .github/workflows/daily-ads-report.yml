@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "0 23 * * *"
   workflow_dispatch:
+    inputs:
+      report_date:
+        description: "Ngày báo cáo (YYYY-MM-DD); để trống thì lấy hôm qua"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -21,6 +26,7 @@ jobs:
       META_AD_ACCOUNT_IDS: ${{ secrets.META_AD_ACCOUNT_IDS }}
       GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
       META_GRAPH_VERSION: v27.0
+      REPORT_DATE: ${{ github.event.inputs.report_date }}
     steps:
       - name: Check out main
         uses: actions/checkout@v4
