@@ -115,6 +115,31 @@ def current_campaigns(account_id: str, token: str) -> list[dict[str, Any]]:
     return paged_get(url, params, token)
 
 
+def delivered_campaign_ids(account_id: str, token: str, day: date) -> set[str]:
+    params = {
+        "level": "campaign",
+        "fields": "campaign_id,impressions,spend",
+        "time_range": json.dumps(
+            {"since": day.isoformat(), "until": day.isoformat()}
+        ),
+        "limit": PAGE_SIZE,
+    }
+    campaigns = paged_get(
+        f"{META_API_BASE}/act_{account_id}/insights", params, token
+    )
+    delivered: set[str] = set()
+    for campaign in campaigns:
+        try:
+            impressions = float(campaign.get("impressions", 0) or 0)
+            spend = float(campaign.get("spend", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        campaign_id = campaign.get("campaign_id")
+        if campaign_id and (impressions > 0 or spend > 0):
+            delivered.add(str(campaign_id))
+    return delivered
+
+
 def account_activity(
     account_id: str, token: str, since: int, until: int
 ) -> list[dict[str, Any]]:
@@ -247,6 +272,7 @@ def budget_rows(day: date, token: str) -> list[list[Any]]:
 
     for account_id in configured_account_ids():
         campaigns = current_campaigns(account_id, token)
+        delivered_ids = delivered_campaign_ids(account_id, token, day)
         events: list[dict[str, Any]] = []
         if now > day_end:
             events = account_activity(
@@ -256,6 +282,8 @@ def budget_rows(day: date, token: str) -> list[list[Any]]:
                 int(now.timestamp()),
             )
         for campaign in campaigns:
+            if str(campaign.get("id", "")) not in delivered_ids:
+                continue
             budget = historical_budget(campaign, events, day)
             if budget is None:
                 continue
