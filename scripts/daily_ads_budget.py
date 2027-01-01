@@ -4,7 +4,6 @@ import json
 import os
 from datetime import date, datetime, time, timedelta
 from typing import Any
-from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import google.auth
@@ -73,13 +72,16 @@ def paged_get(
     url: str, params: dict[str, Any], token: str
 ) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
-    next_url: str | None = url
-    next_params = dict(params)
-    while next_url:
-        payload = api_get(next_url, next_params, token)
+    after: str | None = None
+    while True:
+        page_params = dict(params)
+        if after:
+            page_params["after"] = after
+        payload = api_get(url, page_params, token)
         results.extend(payload.get("data", []))
-        next_url = payload.get("paging", {}).get("next")
-        next_params = {}
+        after = payload.get("paging", {}).get("cursors", {}).get("after")
+        if not after or not payload.get("paging", {}).get("next"):
+            break
     return results
 
 
@@ -238,7 +240,6 @@ def historical_budget(
 
 
 def budget_rows(day: date, token: str) -> list[list[Any]]:
-    day_start = datetime.combine(day, time.min, VN_ZONE)
     day_end = day_start + timedelta(days=1)
     now = datetime.now(ZoneInfo("UTC"))
     rows: list[list[Any]] = []
