@@ -1,8 +1,6 @@
 name: Lấy đơn hàng Nhanh
 
 on:
-  schedule:
-    - cron: "0 23 * * *"
   workflow_dispatch:
     inputs:
       report_date:
