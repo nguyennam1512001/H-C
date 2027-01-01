@@ -118,7 +118,7 @@ def current_campaigns(account_id: str, token: str) -> list[dict[str, Any]]:
 def delivered_campaign_ids(account_id: str, token: str, day: date) -> set[str]:
     params = {
         "level": "campaign",
-        "fields": "campaign_id,impressions,spend",
+        "fields": "campaign_id,spend",
         "time_range": json.dumps(
             {"since": day.isoformat(), "until": day.isoformat()}
         ),
@@ -130,12 +130,11 @@ def delivered_campaign_ids(account_id: str, token: str, day: date) -> set[str]:
     delivered: set[str] = set()
     for campaign in campaigns:
         try:
-            impressions = float(campaign.get("impressions", 0) or 0)
             spend = float(campaign.get("spend", 0) or 0)
         except (TypeError, ValueError):
             continue
         campaign_id = campaign.get("campaign_id")
-        if campaign_id and (impressions > 0 or spend > 0):
+        if campaign_id and spend > 0:
             delivered.add(str(campaign_id))
     return delivered
 
