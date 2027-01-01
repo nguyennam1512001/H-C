@@ -1,8 +1,14 @@
-# H-C daily Meta Ads report
+# H-C daily reports
 
-This workflow runs every day at 06:00 Asia/Ho_Chi_Minh (23:00 UTC). It fetches the previous calendar day for the ad accounts supplied by the `META_AD_ACCOUNT_IDS` secret, then clears `Data gốc tải về!M3:U` and writes campaign rows to columns N:U. Columns V:X are not changed.
+The combined workflow **Lấy ngân sách + Ads + đơn hàng Nhanh + nối Report** runs every day at 06:00 Asia/Ho_Chi_Minh (23:00 UTC). It fetches the prior Vietnam calendar day for the six Meta ad accounts and Nhanh business 230846.
 
-The source metrics are campaign-level spend and actions: comments (`comment`), messaging conversations started (`onsite_conversion.messaging_conversation_started_7d`), and purchases (`omni_purchase`). Campaign status is written as `active` when Meta reports `ACTIVE`; every other effective status is written as `inactive`.
+The budget job reconstructs campaign budget values as of the end of the selected day from Meta campaign data and budget-change activity. It clears old values in `Data gốc tải về!C3:G` and writes account ID, campaign ID, campaign name, status, and budget. Meta activity history is needed to reverse budget changes made after the report date. Dates older than 90 days are rejected.
+
+The Ads job clears `Data gốc tải về!M3:U` and writes campaign rows. It fetches campaign-level spend and actions: comments (`comment`), messaging conversations started (`onsite_conversion.messaging_conversation_started_7d`), and purchases (`omni_purchase`). Campaign status is `active` when Meta reports `ACTIVE`; otherwise it is `inactive`.
+
+The Nhanh job fetches orders created on the report date, excludes order sources exactly equal to `Đơn tách` and `Đơn đổi`, and replaces `Data gốc tải về!AD3:AI` with one row per product: product name, sale price, quantity, product discount, sale price × quantity − product discount, and order source.
+
+After the budget, Ads, and Nhanh jobs all succeed, the final job copies values from `Report ADS-Nhanh!AB4:AR` through the last nonempty row and appends them as values to the next available row in columns `AV:BL`. If any upstream job fails, this append job is skipped.
 
 ## One-time setup
 
@@ -10,24 +16,20 @@ The source metrics are campaign-level spend and actions: comments (`comment`), m
 2. In Google Cloud, enable the Google Sheets API and create a service account key. Share the target spreadsheet with the service account email as an Editor.
 3. In GitHub, open **Settings → Secrets and variables → Actions → New repository secret**. Add:
    - `META_ACCESS_TOKEN`: the Meta token.
-   - `META_AD_ACCOUNT_IDS`: comma-separated numeric IDs for the ad accounts to include.
+   - `META_AD_ACCOUNT_IDS`: comma-separated numeric IDs for the six ad accounts.
    - `GOOGLE_SERVICE_ACCOUNT_JSON`: the full JSON contents of the Google service account key.
-4. Open the report workflow under **Actions** and run **Run workflow** once to confirm the credentials and permissions. Subsequent scheduled runs start daily at 06:00 Vietnam time.
-
-The scheduled run computes yesterday in Vietnam time. Manual runs show an optional `report_date` text field in the GitHub **Run workflow** form; enter `YYYY-MM-DD`, or leave it blank to use yesterday. GitHub Actions does not provide a native calendar-picker input. Future dates and invalid date formats are rejected. Before fetching daily data, each ad account's UTC offset at the start and end of the selected date is compared with Vietnam time. Different timezone names are accepted when both day boundaries align. It retrieves all Meta data before changing the Sheet and uses one bounded Google Sheets batch update for the replacement. If an API request fails, an account's day boundaries do not align with Vietnam time, or the batch is rejected, the previous values remain in place. A successful run with no campaign rows clears M3:U and leaves it empty.
-
-## Daily Nhanh.vn order report
-
-The `Lấy đơn hàng Nhanh` workflow runs daily at 06:00 Vietnam time. It fetches orders by creation date for the previous day (or the manually selected `report_date`), excludes orders whose source is exactly `Đơn tách` or `Đơn đổi`, and writes one row per product to `Data gốc tải về!AD3:AI`. Each row contains product name, sale price, quantity, product discount, sale price × quantity − product discount, and order source. The workflow clears that output range before writing the fresh result, but only after all Nhanh data has been fetched successfully.
-
-To connect Nhanh Open API v3:
-
-1. Create an app in Nhanh Open API and authorize it for the business with permission to view the order list. The API must return an access token for business ID `230846`.
-2. Add these GitHub Actions repository secrets:
    - `NHANH_APP_ID`: the Nhanh app ID.
    - `NHANH_ACCESS_TOKEN`: the access token authorized for business `230846`.
-   - `GOOGLE_SERVICE_ACCOUNT_JSON`: reuse the service account JSON secret above.
-3. In the Nhanh app permissions, select access to the order list. Do not paste the access token into chat or commit it to the repository.
-4. Open **Actions → Lấy đơn hàng Nhanh → Run workflow**. Leave `report_date` blank for yesterday, or enter a date as `YYYY-MM-DD`. Scheduled runs use yesterday in Vietnam time.
+4. Open **Actions → Lấy ngân sách + Ads + đơn hàng Nhanh + nối Report → Run workflow** to run the combined workflow manually.
 
-Nhanh API documentation: [Create an app](https://apidocs.nhanh.vn/app), [Order list](https://apidocs.nhanh.vn/v3/order/list), and [API v3 authentication and permissions](https://apidocs.nhanh.vn/v3). GitHub Actions provides a date text field rather than a native calendar picker. If the Nhanh API request fails, the existing AD3:AI values are kept.
+The combined workflow has one optional `report_date` text input in `YYYY-MM-DD` format. Leave it blank to use yesterday in Vietnam time. GitHub Actions does not provide a native date-picker input. Scheduled runs use yesterday in Vietnam time.
+
+## Manual workflows
+
+- **Lấy ngân sách** fetches historical campaign budgets for the chosen date, clears `Data gốc tải về!C3:G`, then writes the five budget columns. It is manual-only; the combined workflow also runs this budget step on schedule.
+- **Lấy chi tiêu Ads** can be run manually to replace the Ads data.
+- **Lấy đơn hàng Nhanh** can be run manually to replace the Nhanh order data.
+
+For each workflow, leave `report_date` blank to use yesterday or enter a date as `YYYY-MM-DD`. The Nhanh API token must be authorized for the order-list permission. Keep all tokens and service-account keys in GitHub Actions secrets; do not paste them into chat or commit them.
+
+If an API request fails, the corresponding sheet replacement is not sent. The combined workflow does not append Report values unless budget, Ads, and Nhanh steps all succeed.
