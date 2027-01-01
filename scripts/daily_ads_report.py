@@ -74,6 +74,24 @@ def yesterday_vietnam() -> str:
     return (now.date() - timedelta(days=1)).isoformat()
 
 
+def selected_report_day_vietnam() -> str:
+    raw_day = os.environ.get("REPORT_DATE", "").strip()
+    if not raw_day:
+        return yesterday_vietnam()
+
+    try:
+        selected = datetime.strptime(raw_day, "%Y-%m-%d").date()
+    except ValueError:
+        raise RuntimeError("REPORT_DATE must use YYYY-MM-DD format.") from None
+    if selected.isoformat() != raw_day:
+        raise RuntimeError("REPORT_DATE must use YYYY-MM-DD format.")
+
+    today = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
+    if selected > today:
+        raise RuntimeError("REPORT_DATE cannot be in the future in Vietnam time.")
+    return selected.isoformat()
+
+
 def ensure_vietnam_timezone(account_id: str, token: str) -> None:
     payload = api_get(
         f"{META_API_BASE}/act_{account_id}",
@@ -250,7 +268,7 @@ def main() -> None:
         raise RuntimeError("Missing GitHub Actions secret: META_ACCESS_TOKEN.")
 
     account_ids = configured_account_ids()
-    day = yesterday_vietnam()
+    day = selected_report_day_vietnam()
     rows: list[list[Any]] = []
     for account_id in account_ids:
         rows.extend(fetch_account_rows(account_id, day, token))
