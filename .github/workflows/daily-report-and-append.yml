@@ -1,0 +1,81 @@
+name: Lấy Ads + đơn hàng Nhanh + nối Report
+on:
+  schedule:
+    - cron: "0 23 * * *"
+  workflow_dispatch:
+    inputs:
+      report_date:
+        description: "Ngày báo cáo (YYYY-MM-DD); để trống thì lấy hôm qua"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-ads-nhanh-append
+  cancel-in-progress: false
+
+jobs:
+  ads:
+    name: Lấy chi tiêu Ads
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+      META_AD_ACCOUNT_IDS: ${{ secrets.META_AD_ACCOUNT_IDS }}
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+      META_GRAPH_VERSION: v27.0
+      REPORT_DATE: ${{ github.event.inputs.report_date }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Fetch Meta Ads and replace the Sheet data
+        run: python scripts/daily_ads_report.py
+
+  nhanh:
+    name: Lấy đơn hàng Nhanh
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NHANH_APP_ID: ${{ secrets.NHANH_APP_ID }}
+      NHANH_ACCESS_TOKEN: ${{ secrets.NHANH_ACCESS_TOKEN }}
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+      REPORT_DATE: ${{ github.event.inputs.report_date }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Fetch Nhanh orders and replace the Sheet data
+        run: python scripts/daily_nhanh_orders.py
+
+  append-report:
+    name: Nối giá trị Report ADS-Nhanh sang AV
+    needs: [ads, nhanh]
+    if: ${{ success() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Append values from AB4:AR to the next available row in AV
+        run: python scripts/append_report_ads_nhanh.py
