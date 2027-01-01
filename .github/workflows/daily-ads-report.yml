@@ -1,4 +1,4 @@
-name: Daily Meta Ads report to Google Sheets
+name: Lấy chi tiêu Ads
 
 on:
   schedule:
