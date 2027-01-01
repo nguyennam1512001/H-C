@@ -16,14 +16,6 @@ META_API_BASE = f"https://graph.facebook.com/{GRAPH_VERSION}"
 SHEET_ID = "1HDzv_lA1dO3bIJipXmNS08_hRIanK818wG7zDZEmBQc"
 SHEET_TAB_ID = 92974869
 SHEET_NAME = "Data gốc tải về"
-ACCOUNT_IDS = (
-    "952384150924590",  # Yuni - TK 3 - Khương Duy
-    "1832450927769191",  # Yuni - TK 1 - Khương Duy mess
-    "1398261222150478",  # Yuni - TK 2 - Nam
-    "1467042418618589",  # Yuni - TK 4 - Khương Duy
-    "928651543616492",  # ZUZU BM-TK1
-    "1567444718533000",  # Gubano - Test Agency KD - 12/2026
-)
 GOOGLE_SCOPE = "https://www.googleapis.com/auth/spreadsheets"
 ACTION_COMMENT = "comment"
 ACTION_MESSAGE = "onsite_conversion.messaging_conversation_started_7d"
@@ -240,14 +232,27 @@ def replace_sheet_data(rows: list[list[Any]], day: str) -> None:
         print(f"No campaign rows returned for {day}; old values in M3:U were cleared.")
 
 
+def configured_account_ids() -> list[str]:
+    raw_ids = os.environ.get("META_AD_ACCOUNT_IDS", "")
+    account_ids = [value.strip() for value in raw_ids.split(",") if value.strip()]
+    if not account_ids:
+        raise RuntimeError("Missing GitHub Actions secret: META_AD_ACCOUNT_IDS.")
+    if any(not account_id.isdigit() for account_id in account_ids):
+        raise RuntimeError("META_AD_ACCOUNT_IDS must be comma-separated numeric account IDs.")
+    if len(set(account_ids)) != len(account_ids):
+        raise RuntimeError("META_AD_ACCOUNT_IDS contains duplicate account IDs.")
+    return account_ids
+
+
 def main() -> None:
     token = os.environ.get("META_ACCESS_TOKEN")
     if not token:
         raise RuntimeError("Missing GitHub Actions secret: META_ACCESS_TOKEN.")
 
+    account_ids = configured_account_ids()
     day = yesterday_vietnam()
     rows: list[list[Any]] = []
-    for account_id in ACCOUNT_IDS:
+    for account_id in account_ids:
         rows.extend(fetch_account_rows(account_id, day, token))
 
     replace_sheet_data(rows, day)
