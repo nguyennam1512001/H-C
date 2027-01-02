@@ -2,7 +2,7 @@ name: Lấy ngân sách + Ads + đơn hàng Nhanh + nối Report
 
 on:
   schedule:
-    - cron: "5 23 * * *"
+    - cron: "00 18 * * *"
   workflow_dispatch:
     inputs:
       report_date:
